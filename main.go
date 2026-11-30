@@ -5,18 +5,22 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"ticketFlow/internal/users"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
+	// ENV
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
 	DATABASE_URL := os.Getenv("DATABASE_URL")
+
+	// DB connect
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, DATABASE_URL)
 	if err != nil {
@@ -31,8 +35,12 @@ func main() {
 		log.Fatal("DB ping error:", err)
 	}
 
-	// Handler
-	router := newRouter(pool)
+	// repo, service, handler
+	usersRepo := users.NewRepository(pool)
+	userService := users.NewService(usersRepo)
+	usersHandler := users.NewHandler(userService)
+	router := newRouter(usersHandler)
+
 	log.Println("Server started on localhost:", port)
 	err = http.ListenAndServe(":"+port, router)
 
