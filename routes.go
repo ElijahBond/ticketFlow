@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/alexedwards/argon2id"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type registerRequest struct {
@@ -14,7 +17,7 @@ type registerRequest struct {
 	Role         string `json:"role"`
 }
 
-func newRouter() *http.ServeMux {
+func newRouter(pool *pgxpool.Pool) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -52,14 +55,29 @@ func newRouter() *http.ServeMux {
 			return
 		}
 
-		_, err = argon2id.CreateHash(req.Password, argon2id.DefaultParams)
+		hash, err := argon2id.CreateHash(req.Password, argon2id.DefaultParams)
 
 		if err != nil {
 			http.Error(w, "Bad password", http.StatusInternalServerError)
 			return
 		}
 
-		w.WriteHeader(http.StatusNoContent)
+		_, err = pool.Exec(r.Context(), "INSERT INTO users (display_name, email, password_hash, role) VALUES ($1,$2,$3,$4)", req.Display_name, req.Email, hash, req.Role)
+
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) &&
+			pgErr.Code == "23505" &&
+			pgErr.ConstraintName == "users_email_key" {
+			http.Error(w, "Email already registered", http.StatusConflict)
+			return
+		}
+
+		if err != nil {
+			http.Error(w, "Inserting error", http.StatusInternalServerError)
+			return
+		}
+
+		w.WriteHeader(http.StatusCreated)
 
 	})
 

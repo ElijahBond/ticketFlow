@@ -11,8 +11,6 @@ import (
 )
 
 func main() {
-	router := newRouter()
-
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -33,6 +31,8 @@ func main() {
 		log.Fatal("DB ping error:", err)
 	}
 
+	// Handler
+	router := newRouter(pool)
 	log.Println("Server started on localhost:", port)
 	err = http.ListenAndServe(":"+port, router)
 
