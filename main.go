@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"ticketFlow/internal/events"
 	"ticketFlow/internal/users"
 	"time"
 
@@ -39,7 +40,12 @@ func main() {
 	usersRepo := users.NewRepository(pool)
 	userService := users.NewService(usersRepo)
 	usersHandler := users.NewHandler(userService)
-	router := newRouter(usersHandler)
+
+	eventsRepo := events.NewRepository(pool)
+	eventsService := events.NewService(eventsRepo)
+	eventsHandler := events.NewHandler(eventsService)
+
+	router := newRouter(usersHandler, eventsHandler)
 
 	log.Println("Server started on localhost:", port)
 	err = http.ListenAndServe(":"+port, router)
