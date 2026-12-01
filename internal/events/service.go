@@ -24,7 +24,10 @@ func (s Service) CreateEvent(ctx context.Context, event Event, count int) (int, 
 		return 0, errCountSeats
 	}
 
-	if strings.TrimSpace(event.Name) == "" || event.StartsAt.Before(time.Now()) || event.SeatPriceCop < 100 {
+	if strings.TrimSpace(event.Name) == "" ||
+		event.StartsAt.Before(time.Now()) ||
+		event.SeatPriceCop < 100 ||
+		event.SeatPriceCop%100 != 0 {
 		return 0, errBadEventInfo
 	}
 
