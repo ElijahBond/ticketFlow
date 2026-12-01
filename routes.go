@@ -9,12 +9,13 @@ import (
 func newRouter(users *users.Handler, events *events.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/login", users.LoginHandler())
-	mux.HandleFunc("/register", users.RegisterHandler())
+	mux.HandleFunc("POST /login", users.LoginHandler())
+	mux.HandleFunc("POST /register", users.RegisterHandler())
 
-	mux.HandleFunc("/events", events.ListEvents())
+	mux.HandleFunc("GET /events", events.ListEvents())
+	mux.HandleFunc("GET /events/{id}/seats", events.ListSeatsByEvent())
 
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok"))
 	})

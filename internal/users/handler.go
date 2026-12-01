@@ -24,11 +24,6 @@ func NewHandler(s *Service) *Handler {
 
 func (h Handler) RegisterHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "Only POST method allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
 		var req registerRequest
 		err := json.NewDecoder(r.Body).Decode(&req)
 
@@ -60,11 +55,6 @@ func (h Handler) RegisterHandler() http.HandlerFunc {
 
 func (h Handler) LoginHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "Only post method allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
 		var req registerRequest
 
 		err := json.NewDecoder(r.Body).Decode(&req)
