@@ -11,13 +11,6 @@ type Handler struct {
 	service *Service
 }
 
-type registerRequest struct {
-	Display_name string `json:"display_name"`
-	Email        string `json:"email"`
-	Password     string `json:"password"`
-	Role         string `json:"role"`
-}
-
 func NewHandler(s *Service) *Handler {
 	return &Handler{service: s}
 }

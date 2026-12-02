@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -15,14 +16,31 @@ type SessionStorage struct {
 	rdb *redis.Client
 }
 
-type SessionData struct {
-	SessionID string `json:"session_id"`
-	UserID    int    `json:"user_id"`
-	Role      string `json:"role"`
-}
-
 func NewSessionStorage(rdb *redis.Client) *SessionStorage {
 	return &SessionStorage{rdb: rdb}
+}
+
+func (s SessionStorage) ReadSession(ctx context.Context, sessionID string) (*SessionData, error) {
+	dataBytes, err := s.rdb.Get(ctx, sessionID).Bytes()
+
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, ErrSessionNotExists
+		}
+
+		return nil, fmt.Errorf("read session error: %w", err)
+	}
+
+	var sd SessionData
+	if err = json.Unmarshal(dataBytes, &sd); err != nil {
+		return nil, fmt.Errorf("cant read session data: %w", err)
+	}
+
+	if (sd.Role != "buyer" && sd.Role != "artist") || sd.UserID <= 0 {
+		return nil, fmt.Errorf("Bad role or userId")
+	}
+
+	return &sd, nil
 }
 
 func (s SessionStorage) CreateSession(ctx context.Context, role string, userID int) (string, error) {

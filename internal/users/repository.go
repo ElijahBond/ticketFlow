@@ -13,9 +13,6 @@ type Repository struct {
 	pool *pgxpool.Pool
 }
 
-var errUserNotFound = errors.New("user not found")
-var errEmailAlreadyRegistered = errors.New("email already registered")
-
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }

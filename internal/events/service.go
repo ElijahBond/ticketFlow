@@ -2,7 +2,6 @@ package events
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,10 +15,11 @@ func NewService(repo *Repository) *Service {
 	return &Service{repo: repo}
 }
 
-var errCountSeats error = errors.New("count seats must be from 1 to 1000")
-var errBadEventInfo error = errors.New("incorreсt event info")
+func (s Service) CreateEvent(ctx context.Context, event Event, count int, userID int, role string) (eventID int, err error) {
+	if role != "artist" {
+		return 0, errInvalidRole
+	}
 
-func (s Service) CreateEvent(ctx context.Context, event Event, count int) (int, error) {
 	if count <= 0 || count > 1000 {
 		return 0, errCountSeats
 	}
@@ -31,7 +31,8 @@ func (s Service) CreateEvent(ctx context.Context, event Event, count int) (int, 
 		return 0, errBadEventInfo
 	}
 
-	eventID, err := s.repo.CreateEvent(ctx, event, count)
+	event.CreatorID = userID
+	eventID, err = s.repo.CreateEvent(ctx, event, count)
 
 	if err != nil {
 		return 0, err

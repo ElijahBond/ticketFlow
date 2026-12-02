@@ -13,10 +13,21 @@ type Service struct {
 	sessionStorage *SessionStorage
 }
 
-var errInvalidCredentials = errors.New("invalid email or password")
-
 func NewService(r *Repository, s *SessionStorage) *Service {
 	return &Service{repo: r, sessionStorage: s}
+}
+
+func (s Service) ReadSessionFromRedis(ctx context.Context, sessionId string) (userID int, role string, err error) {
+	sessionDataPtr, err := s.sessionStorage.ReadSession(ctx, sessionId)
+	if err != nil {
+		if errors.Is(err, ErrSessionNotExists) {
+			return 0, "", ErrSessionNotExists
+		}
+
+		return 0, "", fmt.Errorf("error read session from redis: %w", err)
+	}
+
+	return sessionDataPtr.UserID, sessionDataPtr.Role, nil
 }
 
 func (s Service) Register(ctx context.Context, name, email, password, role string) error {

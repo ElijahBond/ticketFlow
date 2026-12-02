@@ -13,8 +13,6 @@ type Repository struct {
 	pool *pgxpool.Pool
 }
 
-var errEventNotFound error = errors.New("event not found")
-
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
