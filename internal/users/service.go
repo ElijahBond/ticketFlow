@@ -38,26 +38,26 @@ func (s Service) Register(ctx context.Context, name, email, password, role strin
 	return nil
 }
 
-func (s Service) Login(ctx context.Context, email, password string) error {
-	passHash, err := s.repo.PasswordHashByEmail(ctx, email)
+func (s Service) Login(ctx context.Context, email, password string) (id int, role string, err error) {
+	user, err := s.repo.GetUserByEmail(ctx, email)
 
 	if errors.Is(err, errUserNotFound) {
-		return errInvalidCredentials
+		return 0, "", errInvalidCredentials
 	}
 
 	if err != nil {
-		return fmt.Errorf("internal error: %w", err)
+		return 0, "", fmt.Errorf("internal error: %w", err)
 	}
 
-	match, err := argon2id.ComparePasswordAndHash(password, passHash)
+	match, err := argon2id.ComparePasswordAndHash(password, user.Password_hash)
 
 	if err != nil {
-		return fmt.Errorf("error comparing hash: %w", err)
+		return 0, "", fmt.Errorf("error comparing hash: %w", err)
 	}
 
 	if !match {
-		return errInvalidCredentials
+		return 0, "", errInvalidCredentials
 	}
 
-	return nil
+	return user.ID, user.Role, nil
 }

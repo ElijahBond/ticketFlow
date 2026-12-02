@@ -63,7 +63,7 @@ func (h Handler) LoginHandler() http.HandlerFunc {
 			return
 		}
 
-		err = h.service.Login(r.Context(), req.Email, req.Password)
+		_, _, err = h.service.Login(r.Context(), req.Email, req.Password)
 
 		if errors.Is(err, errInvalidCredentials) {
 			http.Error(w, "Invalid email or password", http.StatusUnauthorized)

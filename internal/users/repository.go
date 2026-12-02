@@ -33,17 +33,17 @@ func (r Repository) Create(ctx context.Context, displayName, email, passwordHash
 	return err
 }
 
-func (r Repository) PasswordHashByEmail(ctx context.Context, email string) (string, error) {
-	var passHash string
-	err := r.pool.QueryRow(ctx, "SELECT password_hash FROM users WHERE email = $1", email).Scan(&passHash)
+func (r Repository) GetUserByEmail(ctx context.Context, email string) (User, error) {
+	var u User
+	err := r.pool.QueryRow(ctx, "SELECT id, display_name, email, password_hash, role FROM users WHERE email = $1", email).Scan(&u.ID, &u.Display_name, &u.Email, &u.Password_hash, &u.Role)
 
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", errUserNotFound
+		return u, errUserNotFound
 	}
 
 	if err != nil {
-		return "", err
+		return u, err
 	}
 
-	return passHash, nil
+	return u, nil
 }
