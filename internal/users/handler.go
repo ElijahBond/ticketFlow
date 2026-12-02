@@ -63,7 +63,7 @@ func (h Handler) LoginHandler() http.HandlerFunc {
 			return
 		}
 
-		_, _, err = h.service.Login(r.Context(), req.Email, req.Password)
+		sessionID, err := h.service.Login(r.Context(), req.Email, req.Password)
 
 		if errors.Is(err, errInvalidCredentials) {
 			http.Error(w, "Invalid email or password", http.StatusUnauthorized)
@@ -76,6 +76,17 @@ func (h Handler) LoginHandler() http.HandlerFunc {
 			return
 		}
 
+		cookie := &http.Cookie{
+			Name:     "ticketflow_session_id",
+			Value:    sessionID,
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   true,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   86400,
+		}
+
+		http.SetCookie(w, cookie)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

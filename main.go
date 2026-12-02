@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -19,9 +20,9 @@ func main() {
 		port = "8080"
 	}
 
+	// DB connect
 	DATABASE_URL := os.Getenv("DATABASE_URL")
 
-	// DB connect
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, DATABASE_URL)
 	if err != nil {
@@ -36,9 +37,27 @@ func main() {
 		log.Fatal("DB ping error:", err)
 	}
 
+	// redis connect
+	REDIS_ADDR := os.Getenv("REDIS_ADDR")
+
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     REDIS_ADDR,
+		Password: "", // no password
+		DB:       0,  // use default DB
+		Protocol: 2,
+	})
+
+	defer rdb.Close()
+
+	ctxRedis, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	status := rdb.Ping(ctxRedis)
+	cancel()
+	log.Println("redis connected:", status)
+
 	// repo, service, handler
 	usersRepo := users.NewRepository(pool)
-	userService := users.NewService(usersRepo)
+	sessionStorage := users.NewSessionStorage(rdb)
+	userService := users.NewService(usersRepo, sessionStorage)
 	usersHandler := users.NewHandler(userService)
 
 	eventsRepo := events.NewRepository(pool)

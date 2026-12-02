@@ -9,13 +9,14 @@ import (
 )
 
 type Service struct {
-	repo *Repository
+	repo           *Repository
+	sessionStorage *SessionStorage
 }
 
 var errInvalidCredentials = errors.New("invalid email or password")
 
-func NewService(r *Repository) *Service {
-	return &Service{repo: r}
+func NewService(r *Repository, s *SessionStorage) *Service {
+	return &Service{repo: r, sessionStorage: s}
 }
 
 func (s Service) Register(ctx context.Context, name, email, password, role string) error {
@@ -38,26 +39,32 @@ func (s Service) Register(ctx context.Context, name, email, password, role strin
 	return nil
 }
 
-func (s Service) Login(ctx context.Context, email, password string) (id int, role string, err error) {
+func (s Service) Login(ctx context.Context, email, password string) (sessionID string, err error) {
 	user, err := s.repo.GetUserByEmail(ctx, email)
 
 	if errors.Is(err, errUserNotFound) {
-		return 0, "", errInvalidCredentials
+		return "", errInvalidCredentials
 	}
 
 	if err != nil {
-		return 0, "", fmt.Errorf("internal error: %w", err)
+		return "", fmt.Errorf("internal error: %w", err)
 	}
 
 	match, err := argon2id.ComparePasswordAndHash(password, user.Password_hash)
 
 	if err != nil {
-		return 0, "", fmt.Errorf("error comparing hash: %w", err)
+		return "", fmt.Errorf("error comparing hash: %w", err)
 	}
 
 	if !match {
-		return 0, "", errInvalidCredentials
+		return "", errInvalidCredentials
 	}
 
-	return user.ID, user.Role, nil
+	sessionID, err = s.sessionStorage.CreateSession(ctx, user.Role, user.ID)
+
+	if err != nil {
+		return "", fmt.Errorf("create session error: %w", err)
+	}
+
+	return sessionID, nil
 }
