@@ -21,13 +21,24 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 func (r Repository) CreateBooking(ctx context.Context, seatID, buyerID int) (Booking, error) {
 	sqlUpdate := `UPDATE bookings
 	SET status = 'expired'
-	WHERE seat_id = $1 AND expires_at <= CURRENT_TIMESTAMP AND status = 'active';`
+	WHERE seat_id = $1 AND expires_at <= clock_timestamp() AND status = 'active';`
 
 	sqlCreate := `INSERT INTO bookings (seat_id, buyer_id,status, expires_at)
-	VALUES ($1, $2, 'active', CURRENT_TIMESTAMP + INTERVAL '10 minutes')
+	VALUES ($1, $2, 'active', clock_timestamp() + INTERVAL '10 minutes')
 	RETURNING id, expires_at;`
 
+	sqlGetInfo := `SELECT id, status, expires_at
+	FROM bookings
+	WHERE status IN ('active', 'paid') AND seat_id = $1
+	FOR UPDATE;`
+
+	sqlPending := `SELECT EXISTS (
+	SELECT 1 FROM payment_attempts 
+	WHERE booking_id = $1 AND status = 'pending'
+	);`
+
 	var b Booking
+	var pgErr *pgconn.PgError
 
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -35,17 +46,38 @@ func (r Repository) CreateBooking(ctx context.Context, seatID, buyerID int) (Boo
 	}
 	defer tx.Rollback(ctx)
 
-	_, err = tx.Exec(ctx, sqlUpdate, seatID)
-	if err != nil {
-		return Booking{}, fmt.Errorf("exec transaction error: %w", err)
+	// получаю инфо брони
+	err = tx.QueryRow(ctx, sqlGetInfo, seatID).Scan(&b.ID, &b.Status, &b.ExpiresAt)
+	if !errors.Is(err, pgx.ErrNoRows) && err != nil {
+		return Booking{}, fmt.Errorf("find booking error: %w", err)
+	}
+
+	if err == nil {
+		var statusPending bool
+		// получаю bool попытку оплаты со статусом pending
+		err = tx.QueryRow(ctx, sqlPending, b.ID).Scan(&statusPending)
+		if err != nil {
+			return Booking{}, fmt.Errorf("check payment: %w", err)
+		}
+
+		if statusPending {
+			return Booking{}, ErrSeatIsNotFree
+		}
+
+		// UPDATE на статус expired
+		_, err = tx.Exec(ctx, sqlUpdate, seatID)
+		if err != nil {
+			return Booking{}, fmt.Errorf("exec transaction error: %w", err)
+		}
 	}
 
 	b.BuyerID = buyerID
 	b.SeatID = seatID
 	b.Status = "active"
 
+	// CREATE новую бронь
 	err = tx.QueryRow(ctx, sqlCreate, seatID, buyerID).Scan(&b.ID, &b.ExpiresAt)
-	var pgErr *pgconn.PgError
+
 	if err != nil {
 		if errors.As(err, &pgErr) &&
 			pgErr.ConstraintName == "bookings_one_live_per_seat" &&
