@@ -5,12 +5,14 @@ import (
 	"ticketFlow/internal/booking"
 	"ticketFlow/internal/events"
 	"ticketFlow/internal/middleware"
+	"ticketFlow/internal/payments"
 	"ticketFlow/internal/users"
 )
 
 func newRouter(users *users.Handler,
 	events *events.Handler,
 	booking *booking.Handler,
+	payments *payments.Handler,
 	auth *middleware.AuthMiddleware) *http.ServeMux {
 	mux := http.NewServeMux()
 
@@ -22,6 +24,7 @@ func newRouter(users *users.Handler,
 	mux.Handle("POST /events", auth.Auth(events.CreateEvent()))
 
 	mux.Handle("POST /bookings", auth.Auth(booking.CreateBooking()))
+	mux.Handle("POST /bookings/{id}/payment-attempts", auth.Auth(payments.CreatePaymentAttempt()))
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS tickets (
+    id INT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+    booking_id INT UNIQUE NOT NULL,
+    FOREIGN KEY (booking_id) REFERENCES bookings(id)
+);
+

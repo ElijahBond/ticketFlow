@@ -20,3 +20,7 @@ var ErrAlreadyCheckingPayment error = errors.New("already checking payment")
 
 var ErrPayedAttempt error = errors.New("already payed attempt")
 var ErrExpiredAttempt error = errors.New("expired attempt")
+
+var ErrInvalidRole error = errors.New("invalid role")
+var ErrInvalidUserID error = errors.New("invalid userID")
+var ErrInvalidPaymentInfo error = errors.New("invalid payment info")

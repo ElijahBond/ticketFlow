@@ -8,6 +8,7 @@ import (
 	"ticketFlow/internal/booking"
 	"ticketFlow/internal/events"
 	"ticketFlow/internal/middleware"
+	"ticketFlow/internal/payments"
 	"ticketFlow/internal/users"
 	"time"
 
@@ -72,7 +73,15 @@ func main() {
 	bookingService := booking.NewService(bookingRepo)
 	bookingHandler := booking.NewHandler(bookingService)
 
-	router := newRouter(usersHandler, eventsHandler, bookingHandler, authMiddleware)
+	paymentsRepo := payments.NewRepository(pool)
+	paymentsService := payments.NewService(paymentsRepo)
+	paymentsHandler := payments.NewHandler(paymentsService)
+
+	router := newRouter(usersHandler,
+		eventsHandler,
+		bookingHandler,
+		paymentsHandler,
+		authMiddleware)
 
 	log.Println("Server started on localhost:", port)
 	err = http.ListenAndServe(":"+port, router)
