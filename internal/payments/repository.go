@@ -20,7 +20,10 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-func (r Repository) CreatePayment(ctx context.Context, bookingId, userID int, idempotencyKey string) (PaymentAttempt, error) {
+func (r Repository) CreatePayment(
+	ctx context.Context,
+	bookingId, userID int,
+	idempotencyKey string) (PaymentAttempt, error) {
 	sqlSearchBooking := `SELECT buyer_id, status, expires_at
     FROM bookings WHERE id = $1
     FOR UPDATE;`
@@ -39,6 +42,7 @@ func (r Repository) CreatePayment(ctx context.Context, bookingId, userID int, id
 	}
 	defer tx.Rollback(ctx)
 
+	// ищем бронь
 	var b booking.Booking
 	err = tx.QueryRow(ctx, sqlSearchBooking, bookingId).Scan(&b.BuyerID, &b.Status, &b.ExpiresAt)
 	if err != nil {
@@ -52,6 +56,7 @@ func (r Repository) CreatePayment(ctx context.Context, bookingId, userID int, id
 		return PaymentAttempt{}, ErrAnotherUser
 	}
 
+	// ищем попытку оплаты
 	var p PaymentAttempt
 	p.BookingID = bookingId
 	p.IdempotencyKey = idempotencyKey
@@ -65,6 +70,7 @@ func (r Repository) CreatePayment(ctx context.Context, bookingId, userID int, id
 		return p, nil
 	}
 
+	// проверяем истекла бронь или нет
 	var timeNow time.Time
 	err = tx.QueryRow(ctx, "SELECT clock_timestamp();").Scan(&timeNow)
 	if err != nil {
@@ -79,6 +85,7 @@ func (r Repository) CreatePayment(ctx context.Context, bookingId, userID int, id
 		return PaymentAttempt{}, ErrExpiredAttempt
 	}
 
+	// создаем новый платеж
 	var pgErr *pgconn.PgError
 	err = tx.QueryRow(ctx, sqlInsertPayment, timeNow, bookingId, idempotencyKey).Scan(&p.ID, &p.Status, &p.CreatedAt)
 	if err != nil {
@@ -95,4 +102,60 @@ func (r Repository) CreatePayment(ctx context.Context, bookingId, userID int, id
 	}
 
 	return p, nil
+}
+
+func (r Repository) UpdatePaymentStatus(
+	ctx context.Context,
+	tx pgx.Tx,
+	attemptID int,
+	newStatus string) (changed bool, err error) {
+	if newStatus != "success" && newStatus != "denied" {
+		return false, fmt.Errorf("invalid status")
+	}
+
+	sql := `SELECT status FROM payment_attempts WHERE id = $1 FOR UPDATE;`
+	sqlUpdate := `UPDATE payment_attempts
+	SET status = $1
+	WHERE id = $2 AND status = 'pending';`
+
+	var currentStatus string
+	err = tx.QueryRow(ctx, sql, attemptID).Scan(&currentStatus)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, ErrPaymentNotFound
+		}
+		return false, fmt.Errorf("search payment: %w", err)
+	}
+
+	if (currentStatus == "success" || currentStatus == "denied") && newStatus == currentStatus {
+		return false, nil
+	}
+
+	if currentStatus == "denied" || currentStatus == "success" {
+		return false, fmt.Errorf("invalid state transition")
+	}
+
+	tag, err := tx.Exec(ctx, sqlUpdate, newStatus, attemptID)
+	if err != nil {
+		return false, fmt.Errorf("update payment status: %w", err)
+	}
+	if tag.RowsAffected() == 0 || tag.RowsAffected() > 1 {
+		return false, fmt.Errorf("unexpected number of lines")
+	}
+
+	return true, nil
+}
+
+func (r Repository) GetBookingID(ctx context.Context, tx pgx.Tx, attemptID int) (bookingID int, err error) {
+	sql := `SELECT booking_id FROM payment_attempts WHERE id = $1;`
+
+	err = tx.QueryRow(ctx, sql, attemptID).Scan(&bookingID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrPaymentNotFound
+		}
+		return 0, fmt.Errorf("get book id error: %w", err)
+	}
+
+	return bookingID, nil
 }

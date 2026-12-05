@@ -2,16 +2,26 @@ package payments
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"ticketFlow/internal/booking"
+	"ticketFlow/internal/tickets"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type Service struct {
-	repo *Repository
+	paymentsRepo *Repository
+	bookingRepo  *booking.Repository
+	ticketsRepo  *tickets.Repository
 }
 
-func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+func NewService(
+	repo *Repository,
+	booking *booking.Repository,
+) *Service {
+	return &Service{paymentsRepo: repo, bookingRepo: booking, ticketsRepo: tickets.NewRepository()}
 }
 
 func (s Service) CreatePaymentAttempt(ctx context.Context,
@@ -32,10 +42,74 @@ func (s Service) CreatePaymentAttempt(ctx context.Context,
 		return PaymentAttempt{}, ErrInvalidPaymentInfo
 	}
 
-	payment, err := s.repo.CreatePayment(ctx, bookingID, userID, idempotencyKey)
+	payment, err := s.paymentsRepo.CreatePayment(ctx, bookingID, userID, idempotencyKey)
 	if err != nil {
 		return PaymentAttempt{}, fmt.Errorf("create payment error: %w", err)
 	}
 
 	return payment, nil
+}
+
+func (s Service) ApplyPaymentResult(
+	ctx context.Context,
+	attemptID int,
+	newPaymentStatus string) error {
+	tx, err := s.paymentsRepo.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("apply payment result: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	bookingID, err := s.paymentsRepo.GetBookingID(ctx, tx, attemptID)
+	if err != nil {
+		return err
+	}
+
+	bookingStatus, _, err := s.bookingRepo.GetBooking(ctx, tx, bookingID)
+	if err != nil {
+		return err
+	}
+
+	changed, err := s.paymentsRepo.UpdatePaymentStatus(ctx, tx, attemptID, newPaymentStatus)
+	if err != nil {
+		return err
+	}
+
+	if !changed {
+		return nil
+	}
+
+	if bookingStatus != "active" {
+		return errors.New("unexpected booking status")
+	}
+
+	if newPaymentStatus == "denied" {
+		err := s.bookingRepo.SetExpiredByTime(ctx, tx, bookingID)
+		if err != nil {
+			return err
+		}
+		err = tx.Commit(ctx)
+		if err != nil {
+			return err
+		}
+		return nil
+	}
+
+	if newPaymentStatus != "success" {
+		return nil
+	}
+
+	_, err = s.bookingRepo.MarkPaid(ctx, tx, bookingID)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.ticketsRepo.CreateTicket(ctx, tx, bookingID)
+	if err != nil {
+		return err
+	}
+
+	err = tx.Commit(ctx)
+
+	return err
 }

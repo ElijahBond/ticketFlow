@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -100,4 +101,56 @@ func (r Repository) CreateBooking(ctx context.Context, seatID, buyerID int) (Boo
 	}
 
 	return b, nil
+}
+
+func (r Repository) MarkPaid(ctx context.Context, tx pgx.Tx, bookingID int) (id int, err error) {
+	sql := `UPDATE bookings 
+	SET status = 'paid'
+	WHERE id = $1 and status = 'active'
+	RETURNING id;`
+
+	err = tx.QueryRow(ctx, sql, bookingID).Scan(&id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, fmt.Errorf("no affected row %w", err)
+		}
+		return 0, fmt.Errorf("mark paid: %w", err)
+	}
+
+	return id, nil
+}
+
+func (r Repository) GetBooking(
+	ctx context.Context,
+	tx pgx.Tx,
+	bookingID int) (status string, expiresAt time.Time, err error) {
+	sql := `SELECT status, expires_at FROM bookings WHERE id=$1 FOR UPDATE;`
+
+	err = tx.QueryRow(ctx, sql, bookingID).Scan(&status, &expiresAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", time.Time{}, ErrBookingNotFound
+		}
+		return "", time.Time{}, fmt.Errorf("get booking error: %w", err)
+	}
+
+	return status, expiresAt, nil
+}
+
+func (r Repository) SetExpiredByTime(
+	ctx context.Context, tx pgx.Tx,
+	bookingID int) (err error) {
+	sql := `UPDATE bookings SET status = 'expired' 
+	WHERE id = $1 AND clock_timestamp() >= expires_at AND status = 'active';`
+
+	tag, err := tx.Exec(ctx, sql, bookingID)
+	if err != nil {
+		return err
+	}
+
+	if tag.RowsAffected() > 1 {
+		return errors.New("unexpected result")
+	}
+
+	return nil
 }

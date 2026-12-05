@@ -74,7 +74,7 @@ func main() {
 	bookingHandler := booking.NewHandler(bookingService)
 
 	paymentsRepo := payments.NewRepository(pool)
-	paymentsService := payments.NewService(paymentsRepo)
+	paymentsService := payments.NewService(paymentsRepo, bookingRepo)
 	paymentsHandler := payments.NewHandler(paymentsService)
 
 	router := newRouter(usersHandler,
