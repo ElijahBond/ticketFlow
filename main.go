@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"ticketFlow/internal/booking"
 	"ticketFlow/internal/events"
 	"ticketFlow/internal/middleware"
@@ -77,6 +80,8 @@ func main() {
 	paymentsService := payments.NewService(paymentsRepo, bookingRepo)
 	paymentsHandler := payments.NewHandler(paymentsService)
 
+	paymentWorker := payments.NewPaymentWorker(paymentsRepo, paymentsService)
+
 	router := newRouter(usersHandler,
 		eventsHandler,
 		bookingHandler,
@@ -84,9 +89,42 @@ func main() {
 		authMiddleware)
 
 	log.Println("Server started on localhost:", port)
-	err = http.ListenAndServe(":"+port, router)
+	r := http.Server{
+		Addr:    ":" + port,
+		Handler: router,
+	}
 
-	if err != nil {
+	chStop := make(chan error, 1)
+	go func() {
+		chStop <- r.ListenAndServe()
+	}()
+
+	appCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	workerDone := make(chan struct{})
+	go func() {
+		paymentWorker.Start(appCtx)
+		close(workerDone)
+	}()
+
+	select {
+	case err = <-chStop:
+	case <-appCtx.Done():
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+
+		if shutdownErr := r.Shutdown(shutdownCtx); shutdownErr != nil {
+			log.Printf("HTTP shutdown: %v", shutdownErr)
+		}
+
+		err = <-chStop
+	}
+
+	cancel()
+	<-workerDone
+
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal("Starting error:", err)
 	}
 

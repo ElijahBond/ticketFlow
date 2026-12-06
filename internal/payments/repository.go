@@ -159,3 +159,32 @@ func (r Repository) GetBookingID(ctx context.Context, tx pgx.Tx, attemptID int) 
 
 	return bookingID, nil
 }
+
+func (r Repository) GetPendingsPayments(ctx context.Context) (idPayments []int, err error) {
+	sql := `SELECT id FROM payment_attempts
+	WHERE status = 'pending'
+	ORDER BY created_at ASC
+	LIMIT 20;`
+
+	rows, err := r.pool.Query(ctx, sql)
+	if err != nil {
+		return []int{}, fmt.Errorf("get pendings payments: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id int
+		err := rows.Scan(&id)
+		if err != nil {
+			return []int{}, err
+		}
+
+		idPayments = append(idPayments, id)
+	}
+
+	if err = rows.Err(); err != nil {
+		return []int{}, err
+	}
+
+	return idPayments, nil
+}
