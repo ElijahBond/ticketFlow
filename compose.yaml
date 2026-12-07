@@ -1,4 +1,18 @@
 services:
+
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      DATABASE_URL: postgres://ticketflow:ticketflow@db:5432/ticketflow?sslmode=disable
+      REDIS_ADDR: redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    
   db:
     image: postgres:17
     restart: always
@@ -11,6 +25,13 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ticketflow -d ticketflow"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+      start_period: 30s
 
   redis:
     image: redis:7-alpine
@@ -30,6 +51,12 @@ services:
       resources:
         limits:
           memory: 320M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+      start_period: 30s
 
 volumes:
   pgdata: {}
