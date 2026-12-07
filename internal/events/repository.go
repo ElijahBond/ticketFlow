@@ -36,7 +36,7 @@ func (r Repository) CreateEvent(ctx context.Context, event Event, count int) (in
 
 	sql = `INSERT INTO seats (event_id, number)
 			SELECT $1, i
-			FROM generate_series(1, $2) AS i`
+			FROM generate_series(1, $2) AS i;`
 
 	_, err = tx.Exec(ctx, sql, eventID, count)
 

@@ -44,6 +44,7 @@ func (pw PaymentWorker) Start(ctx context.Context) {
 func (pw PaymentWorker) Processing(ctx context.Context) error {
 	payments, err := pw.repo.GetPendingsPayments(ctx)
 	if err != nil {
+		log.Printf("get pendings payments: %v", err)
 		return fmt.Errorf("get pendings payments: %w", err)
 	}
 
@@ -52,8 +53,12 @@ func (pw PaymentWorker) Processing(ctx context.Context) error {
 			return fmt.Errorf("context cancel: %w", ctx.Err())
 		}
 
-		newPaymentStatus := payment_simulator(id)
-		err := pw.service.ApplyPaymentResult(ctx, id, newPaymentStatus)
+		newPaymentStatus, err := payment_simulator(id)
+		if err != nil {
+			log.Printf("processing: id= %v, err=%s\n", id, err.Error())
+			continue
+		}
+		err = pw.service.ApplyPaymentResult(ctx, id, newPaymentStatus)
 
 		if err != nil {
 			log.Printf("apply payment: id= %v, err=%s\n", id, err.Error())
