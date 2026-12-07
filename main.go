@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -20,6 +21,13 @@ import (
 )
 
 func main() {
+	err := run()
+	if err != nil {
+		log.Fatal("Error run server:", err)
+	}
+}
+
+func run() error {
 	// ENV
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -32,16 +40,18 @@ func main() {
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, DATABASE_URL)
 	if err != nil {
-		log.Fatal("DB connection error:", err)
+		return fmt.Errorf("DB connection error: %w", err)
 	}
+	defer pool.Close()
 
 	ctx, cancel := context.WithTimeout(ctx, time.Second*3)
 
 	err = pool.Ping(ctx)
 	cancel()
 	if err != nil {
-		log.Fatal("DB ping error:", err)
+		return fmt.Errorf("DB ping error: %w", err)
 	}
+	log.Println("Postgre connected")
 
 	// redis connect
 	REDIS_ADDR := os.Getenv("REDIS_ADDR")
@@ -58,6 +68,9 @@ func main() {
 	ctxRedis, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	status := rdb.Ping(ctxRedis)
 	cancel()
+	if status.Err() != nil {
+		return fmt.Errorf("redis connection error: %w", status.Err())
+	}
 	log.Println("redis connected:", status)
 
 	// repo, service, handler
@@ -90,17 +103,20 @@ func main() {
 
 	log.Println("Server started on localhost:", port)
 	r := http.Server{
-		Addr:    ":" + port,
-		Handler: router,
+		Addr:              ":" + port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
 	}
 
+	// Graceful shutdown
 	chStop := make(chan error, 1)
 	go func() {
 		chStop <- r.ListenAndServe()
 	}()
 
-	appCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
+	appCtx, cancelApp := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancelApp()
 
 	workerDone := make(chan struct{})
 	go func() {
@@ -115,17 +131,26 @@ func main() {
 		defer shutdownCancel()
 
 		if shutdownErr := r.Shutdown(shutdownCtx); shutdownErr != nil {
-			log.Printf("HTTP shutdown: %v", shutdownErr)
+			if errors.Is(shutdownErr, context.DeadlineExceeded) {
+				log.Printf("HTTP shutdown exceed timeout: %v", shutdownErr)
+			} else {
+				log.Printf("HTTP shutdown: %v", shutdownErr)
+			}
+
+			if err := r.Close(); err != nil {
+				log.Printf("HTTP force close: %v", err)
+			}
 		}
 
 		err = <-chStop
 	}
 
-	cancel()
+	cancelApp()
 	<-workerDone
 
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal("Starting error:", err)
+		return fmt.Errorf("Starting error: %w", err)
 	}
 
+	return nil
 }

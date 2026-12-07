@@ -17,12 +17,21 @@ func NewPaymentWorker(repo *Repository, service *Service) *PaymentWorker {
 }
 
 func (pw PaymentWorker) Start(ctx context.Context) {
+	workerCtx, cancelWorkerCtx := context.WithCancel(context.Background())
+	defer cancelWorkerCtx()
+
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
 	log.Println("payment worker starting")
 
-	err := pw.Processing(ctx)
+	go func() {
+		<-ctx.Done()
+		<-time.After(5 * time.Second)
+		cancelWorkerCtx()
+	}()
+
+	err := pw.Processing(ctx, workerCtx)
 	if err != nil {
 		log.Println(err.Error())
 	}
@@ -33,7 +42,7 @@ func (pw PaymentWorker) Start(ctx context.Context) {
 			log.Println("payment worker stopped because context canceled")
 			return
 		case <-ticker.C:
-			err := pw.Processing(ctx)
+			err := pw.Processing(ctx, workerCtx)
 			if err != nil {
 				log.Println(err.Error())
 			}
@@ -41,16 +50,24 @@ func (pw PaymentWorker) Start(ctx context.Context) {
 	}
 }
 
-func (pw PaymentWorker) Processing(ctx context.Context) error {
-	payments, err := pw.repo.GetPendingsPayments(ctx)
+func (pw PaymentWorker) Processing(appCtx context.Context, workerCtx context.Context) error {
+	if appCtx.Err() != nil {
+		return nil
+	}
+
+	payments, err := pw.repo.GetPendingsPayments(workerCtx)
 	if err != nil {
 		log.Printf("get pendings payments: %v", err)
 		return fmt.Errorf("get pendings payments: %w", err)
 	}
 
 	for _, id := range payments {
-		if ctx.Err() != nil {
-			return fmt.Errorf("context cancel: %w", ctx.Err())
+		if appCtx.Err() != nil {
+			return nil
+		}
+
+		if workerCtx.Err() != nil {
+			return nil
 		}
 
 		newPaymentStatus, err := payment_simulator(id)
@@ -58,7 +75,7 @@ func (pw PaymentWorker) Processing(ctx context.Context) error {
 			log.Printf("processing: id= %v, err=%s\n", id, err.Error())
 			continue
 		}
-		err = pw.service.ApplyPaymentResult(ctx, id, newPaymentStatus)
+		err = pw.service.ApplyPaymentResult(workerCtx, id, newPaymentStatus)
 
 		if err != nil {
 			log.Printf("apply payment: id= %v, err=%s\n", id, err.Error())
