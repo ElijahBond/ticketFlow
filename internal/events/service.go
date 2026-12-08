@@ -3,19 +3,26 @@ package events
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 )
 
 type Service struct {
-	repo *Repository
+	repo  *Repository
+	cache *Cache
 }
 
-func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+func NewService(repo *Repository, cache *Cache) *Service {
+	return &Service{repo: repo, cache: cache}
 }
 
-func (s Service) CreateEvent(ctx context.Context, event Event, count int, userID int, role string) (eventID int, err error) {
+func (s Service) CreateEvent(
+	ctx context.Context,
+	event Event,
+	count int,
+	userID int,
+	role string) (eventID int, err error) {
 	if role != "artist" {
 		return 0, errInvalidRole
 	}
@@ -38,6 +45,10 @@ func (s Service) CreateEvent(ctx context.Context, event Event, count int, userID
 		return 0, err
 	}
 
+	if err = s.cache.CacheInvalidation(context.Background()); err != nil {
+		log.Printf("cache invalidation: %v", err)
+	}
+
 	return eventID, nil
 }
 
@@ -58,9 +69,26 @@ func (s Service) ListSeatsByEvent(ctx context.Context, id int) ([]Seat, error) {
 }
 
 func (s Service) ListEvents(ctx context.Context) ([]Event, error) {
-	events, err := s.repo.ListEvents(ctx)
+	// чтение из кэша
+	events, ok, err := s.cache.ReadCacheEvents(ctx)
+	if err != nil {
+		log.Printf("list events from cache: %v", err)
+	}
+
+	if ok {
+		return events, nil
+	}
+
+	// чтение из БД
+	events, err = s.repo.ListEvents(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("error list events: %w", err)
+	}
+
+	// запись в кэш
+	err = s.cache.SaveCacheEvents(ctx, events)
+	if err != nil {
+		log.Printf("save cache: %v", err)
 	}
 
 	return events, nil

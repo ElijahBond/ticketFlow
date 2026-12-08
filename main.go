@@ -57,10 +57,11 @@ func run() error {
 	REDIS_ADDR := os.Getenv("REDIS_ADDR")
 
 	rdb := redis.NewClient(&redis.Options{
-		Addr:     REDIS_ADDR,
-		Password: "", // no password
-		DB:       0,  // use default DB
-		Protocol: 2,
+		Addr:                  REDIS_ADDR,
+		Password:              "", // no password
+		DB:                    0,  // use default DB
+		Protocol:              2,
+		ContextTimeoutEnabled: true,
 	})
 
 	defer rdb.Close()
@@ -69,9 +70,10 @@ func run() error {
 	status := rdb.Ping(ctxRedis)
 	cancel()
 	if status.Err() != nil {
-		return fmt.Errorf("redis connection error: %w", status.Err())
+		log.Printf("redis connection error: %v", status.Err())
+	} else {
+		log.Println("redis connected:", status)
 	}
-	log.Println("redis connected:", status)
 
 	// repo, service, handler
 	usersRepo := users.NewRepository(pool)
@@ -80,7 +82,8 @@ func run() error {
 	usersHandler := users.NewHandler(userService)
 
 	eventsRepo := events.NewRepository(pool)
-	eventsService := events.NewService(eventsRepo)
+	redisCache := events.NewCache(rdb)
+	eventsService := events.NewService(eventsRepo, redisCache)
 	eventsHandler := events.NewHandler(eventsService)
 
 	authMiddleware := middleware.NewAuthMiddleware(userService)
