@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package payment.v1;
+
+option go_package = "ticketFlow/gen/paymentv1";
+
+service PaymentService {
+  rpc ProcessPayment(ProcessPaymentRequest) returns (ProcessPaymentResponse);
+};
+
+message ProcessPaymentRequest {
+  int64 attempt_id = 1;
+}
+
+enum PaymentStatus {
+  PAYMENT_STATUS_UNSPECIFIED = 0;
+  PAYMENT_STATUS_SUCCESS = 1;
+  PAYMENT_STATUS_DENIED = 2;
+}
+
+message ProcessPaymentResponse {
+  PaymentStatus status = 1;
+}

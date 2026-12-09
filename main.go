@@ -36,6 +36,9 @@ func run() error {
 
 	// DB connect
 	DATABASE_URL := os.Getenv("DATABASE_URL")
+	if DATABASE_URL == "" {
+		return fmt.Errorf("empty db address")
+	}
 
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, DATABASE_URL)

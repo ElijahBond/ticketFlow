@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS payments_results (
+    id INT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+    attempt_id INT UNIQUE NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('success', 'denied')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
