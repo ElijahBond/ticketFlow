@@ -6,6 +6,8 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/signal"
+	"syscall"
 	"ticketFlow/gen/paymentv1"
 	"ticketFlow/payment-simulator/internal/simulator"
 	"time"
@@ -68,7 +70,34 @@ func run() error {
 	grpcServer := grpc.NewServer()
 	paymentv1.RegisterPaymentServiceServer(grpcServer, simulatorGrpcHandler)
 
-	if err := grpcServer.Serve(listener); err != nil {
+	chErr := make(chan error, 1)
+	go func() {
+		chErr <- grpcServer.Serve(listener)
+	}()
+
+	serverCtx, cancelServerCtx := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancelServerCtx()
+
+	select {
+	case err = <-chErr:
+	case <-serverCtx.Done():
+		ch1 := make(chan struct{})
+
+		go func() {
+			grpcServer.GracefulStop()
+			close(ch1)
+		}()
+
+		select {
+		case <-ch1:
+		case <-time.After(5 * time.Second):
+			grpcServer.Stop()
+		}
+
+		err = <-chErr
+	}
+
+	if err != nil {
 		return fmt.Errorf("gRPC server: %w", err)
 	}
 

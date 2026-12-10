@@ -1,0 +1,3 @@
+ALTER TABLE payment_attempts
+ADD COLUMN failure_count INT NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
+ADD COLUMN next_try TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;

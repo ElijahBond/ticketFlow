@@ -7,10 +7,21 @@ services:
     environment:
       DATABASE_URL: postgres://ticketflow:ticketflow@db:5432/ticketflow?sslmode=disable
       REDIS_ADDR: redis:6379
+      PAYMENT_SIMULATOR_ADDR: payment-simulator:50051
     depends_on:
       db:
         condition: service_healthy
-    
+  
+  payment-simulator:
+    build: 
+      context: .
+      dockerfile: payment-simulator/Dockerfile
+    environment:
+      PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL_DOCKER}
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: postgres:17
     restart: always
@@ -24,6 +35,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./migrations:/docker-entrypoint-initdb.d:ro
+      - ./payment-simulator/migrations:/payment-simulator-migrations:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ticketflow -d ticketflow"]
       interval: 2s

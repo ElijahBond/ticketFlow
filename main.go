@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"ticketFlow/gen/paymentv1"
 	"ticketFlow/internal/booking"
 	"ticketFlow/internal/events"
 	"ticketFlow/internal/middleware"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 func main() {
@@ -99,8 +102,21 @@ func run() error {
 	paymentsService := payments.NewService(paymentsRepo, bookingRepo)
 	paymentsHandler := payments.NewHandler(paymentsService)
 
-	paymentWorker := payments.NewPaymentWorker(paymentsRepo, paymentsService)
+	// grpc client
+	simulatorAddr := os.Getenv("PAYMENT_SIMULATOR_ADDR")
+	if simulatorAddr == "" {
+		return fmt.Errorf("empty simulator address")
+	}
+	conn, err := grpc.NewClient(simulatorAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return fmt.Errorf("simulator client: %w", err)
+	}
+	defer conn.Close()
 
+	client := paymentv1.NewPaymentServiceClient(conn)
+	paymentWorker := payments.NewPaymentWorker(paymentsRepo, paymentsService, client)
+
+	// router and starting server
 	router := newRouter(usersHandler,
 		eventsHandler,
 		bookingHandler,

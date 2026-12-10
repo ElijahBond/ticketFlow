@@ -162,8 +162,8 @@ func (r Repository) GetBookingID(ctx context.Context, tx pgx.Tx, attemptID int) 
 
 func (r Repository) GetPendingsPayments(ctx context.Context) (idPayments []int, err error) {
 	sql := `SELECT id FROM payment_attempts
-	WHERE status = 'pending'
-	ORDER BY created_at ASC
+	WHERE status = 'pending' AND next_try <= clock_timestamp()
+	ORDER BY failure_count ASC, created_at ASC
 	LIMIT 20;`
 
 	rows, err := r.pool.Query(ctx, sql)
@@ -187,4 +187,33 @@ func (r Repository) GetPendingsPayments(ctx context.Context) (idPayments []int, 
 	}
 
 	return idPayments, nil
+}
+
+func (r Repository) IncreaseFailure(ctx context.Context, id int) error {
+	sql := `UPDATE payment_attempts
+		SET failure_count = failure_count + 1,
+		next_try = clock_timestamp()
+		+ make_interval(secs => LEAST(60, POWER(2, LEAST(failure_count + 1, 6)))::int)
+		+ random() * INTERVAL '1 second'
+		WHERE id = $1 AND status = 'pending';`
+
+	_, err := r.pool.Exec(ctx, sql, id)
+	if err != nil {
+		return fmt.Errorf("increase failure: %w", err)
+	}
+
+	return nil
+}
+
+func (r Repository) SetAsidePayment(ctx context.Context, id int) error {
+	sql := `UPDATE payment_attempts
+		SET next_try = NULL
+		WHERE id = $1 AND status = 'pending';`
+
+	_, err := r.pool.Exec(ctx, sql, id)
+	if err != nil {
+		return fmt.Errorf("set aside payment: %w", err)
+	}
+
+	return nil
 }
