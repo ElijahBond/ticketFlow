@@ -81,6 +81,13 @@ func run() error {
 		log.Println("redis connected:", status)
 	}
 
+	//
+	enableCache := true
+	flag := os.Getenv("EVENTS_CACHE_ENABLED")
+	if flag == "false" {
+		enableCache = false
+	}
+
 	// repo, service, handler
 	usersRepo := users.NewRepository(pool)
 	sessionStorage := users.NewSessionStorage(rdb)
@@ -89,7 +96,7 @@ func run() error {
 
 	eventsRepo := events.NewRepository(pool)
 	redisCache := events.NewCache(rdb)
-	eventsService := events.NewService(eventsRepo, redisCache)
+	eventsService := events.NewService(eventsRepo, redisCache, enableCache)
 	eventsHandler := events.NewHandler(eventsService)
 
 	authMiddleware := middleware.NewAuthMiddleware(userService)

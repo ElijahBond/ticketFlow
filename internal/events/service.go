@@ -9,12 +9,13 @@ import (
 )
 
 type Service struct {
-	repo  *Repository
-	cache *Cache
+	repo         *Repository
+	cache        *Cache
+	cacheEnabled bool
 }
 
-func NewService(repo *Repository, cache *Cache) *Service {
-	return &Service{repo: repo, cache: cache}
+func NewService(repo *Repository, cache *Cache, cacheEnabled bool) *Service {
+	return &Service{repo: repo, cache: cache, cacheEnabled: cacheEnabled}
 }
 
 func (s Service) CreateEvent(
@@ -70,25 +71,29 @@ func (s Service) ListSeatsByEvent(ctx context.Context, id int) ([]Seat, error) {
 
 func (s Service) ListEvents(ctx context.Context) ([]Event, error) {
 	// чтение из кэша
-	events, ok, err := s.cache.ReadCacheEvents(ctx)
-	if err != nil {
-		log.Printf("list events from cache: %v", err)
-	}
+	if s.cacheEnabled {
+		events, ok, err := s.cache.ReadCacheEvents(ctx)
+		if err != nil {
+			log.Printf("list events from cache: %v", err)
+		}
 
-	if ok {
-		return events, nil
+		if ok {
+			return events, nil
+		}
 	}
 
 	// чтение из БД
-	events, err = s.repo.ListEvents(ctx)
+	events, err := s.repo.ListEvents(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("error list events: %w", err)
 	}
 
 	// запись в кэш
-	err = s.cache.SaveCacheEvents(ctx, events)
-	if err != nil {
-		log.Printf("save cache: %v", err)
+	if s.cacheEnabled {
+		err = s.cache.SaveCacheEvents(ctx, events)
+		if err != nil {
+			log.Printf("save cache: %v", err)
+		}
 	}
 
 	return events, nil
