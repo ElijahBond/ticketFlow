@@ -15,6 +15,14 @@ func NewHandler(s *Service) *Handler {
 	return &Handler{service: s}
 }
 
+func DemoAccountsHandler(accounts []DemoAccount) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(accounts)
+	}
+}
+
 func (h Handler) RegisterHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req registerRequest

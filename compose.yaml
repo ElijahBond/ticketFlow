@@ -1,5 +1,14 @@
 services:
 
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${TICKETFLOW_WEB_PORT:-3000}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+        restart: true
+
   app:
     build: .
     ports:
@@ -8,16 +17,23 @@ services:
       DATABASE_URL: postgres://ticketflow:ticketflow@db:5432/ticketflow?sslmode=disable
       REDIS_ADDR: redis:6379
       PAYMENT_SIMULATOR_ADDR: payment-simulator:50051
+      DEMO_ACCOUNTS_ENABLED: ${DEMO_ACCOUNTS_ENABLED:-true}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
   
   payment-simulator:
     build: 
       context: .
       dockerfile: payment-simulator/Dockerfile
     environment:
-      PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL_DOCKER}
+      PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL_DOCKER:-postgres://ticketflow:ticketflow@db:5432/ticketflow_simulator?sslmode=disable}
     depends_on:
       db:
         condition: service_healthy

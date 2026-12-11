@@ -91,6 +91,7 @@ func (h Handler) ListSeatsByEvent() http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 
+		w.Header().Set("Cache-Control", "no-store")
 		if err = json.NewEncoder(w).Encode(seats); err != nil {
 			log.Println("Encode error:", err)
 			return

@@ -21,9 +21,10 @@ type EventData struct {
 }
 
 type Seat struct {
-	ID      int `json:"id"`
-	EventID int `json:"event_id"`
-	Number  int `json:"number"`
+	ID      int    `json:"id"`
+	EventID int    `json:"event_id"`
+	Number  int    `json:"number"`
+	Status  string `json:"status"`
 }
 
 var errEventNotFound error = errors.New("event not found")

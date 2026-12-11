@@ -73,9 +73,21 @@ func (r Repository) GetEvent(ctx context.Context, id int) (Event, error) {
 
 func (r Repository) ListSeatsByEvent(ctx context.Context, id int) ([]Seat, error) {
 	sql := `
-		SELECT id, event_id, number FROM seats
-		WHERE event_id = $1
-		ORDER BY number ASC
+		SELECT s.id, s.event_id, s.number,
+			CASE
+				WHEN b.status = 'paid' THEN 'sold'
+				WHEN b.status = 'active' AND (
+					b.expires_at > statement_timestamp() OR EXISTS (
+						SELECT 1 FROM payment_attempts p
+						WHERE p.booking_id = b.id AND p.status = 'pending'
+					)
+				) THEN 'reserved'
+				ELSE 'available'
+			END
+		FROM seats s
+		LEFT JOIN bookings b ON b.seat_id = s.id AND b.status IN ('active', 'paid')
+		WHERE s.event_id = $1
+		ORDER BY s.number ASC
 	`
 
 	rows, err := r.pool.Query(ctx, sql, id)
@@ -91,7 +103,7 @@ func (r Repository) ListSeatsByEvent(ctx context.Context, id int) ([]Seat, error
 	for rows.Next() {
 		var s Seat
 
-		err := rows.Scan(&s.ID, &s.EventID, &s.Number)
+		err := rows.Scan(&s.ID, &s.EventID, &s.Number, &s.Status)
 		if err != nil {
 			return nil, err
 		}

@@ -24,6 +24,17 @@ func NewService(
 	return &Service{paymentsRepo: repo, bookingRepo: booking, ticketsRepo: tickets.NewRepository()}
 }
 
+func (s Service) GetBookingPaymentStatus(ctx context.Context, bookingID, userID int, role string) (BookingPaymentStatus, error) {
+	if role != "buyer" {
+		return BookingPaymentStatus{}, ErrInvalidRole
+	}
+	if bookingID <= 0 || userID <= 0 {
+		return BookingPaymentStatus{}, ErrInvalidPaymentInfo
+	}
+
+	return s.paymentsRepo.GetBookingPaymentStatus(ctx, bookingID, userID)
+}
+
 func (s Service) CreatePaymentAttempt(ctx context.Context,
 	userID,
 	bookingID int,

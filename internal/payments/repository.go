@@ -20,6 +20,45 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
+func (r Repository) GetBookingPaymentStatus(ctx context.Context, bookingID, buyerID int) (BookingPaymentStatus, error) {
+	const query = `
+		SELECT b.id, b.status, b.expires_at, e.id, e.name, e.starts_at, s.number, e.seat_price_cop,
+			p.id, COALESCE(p.status, ''), COALESCE(p.status = 'pending' AND p.failure_count > 0, false), t.id
+		FROM bookings b
+		JOIN seats s ON s.id = b.seat_id
+		JOIN events e ON e.id = s.event_id
+		LEFT JOIN LATERAL (
+			SELECT id, status, failure_count
+			FROM payment_attempts
+			WHERE booking_id = b.id
+			ORDER BY id DESC
+			LIMIT 1
+		) p ON true
+		LEFT JOIN tickets t ON t.booking_id = b.id
+		WHERE b.id = $1 AND b.buyer_id = $2`
+
+	var result BookingPaymentStatus
+	var latest PaymentStatusAttempt
+	var attemptID *int
+	err := r.pool.QueryRow(ctx, query, bookingID, buyerID).Scan(
+		&result.BookingID, &result.BookingState, &result.ExpiresAt,
+		&result.EventID, &result.EventName, &result.StartsAt, &result.SeatNumber, &result.SeatPriceCop,
+		&attemptID, &latest.Status, &latest.Retrying, &result.TicketID,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BookingPaymentStatus{}, ErrBookingNotFound
+	}
+	if err != nil {
+		return BookingPaymentStatus{}, fmt.Errorf("read booking payment status: %w", err)
+	}
+
+	if attemptID != nil {
+		latest.ID = *attemptID
+		result.Attempt = &latest
+	}
+	return result, nil
+}
+
 func (r Repository) CreatePayment(
 	ctx context.Context,
 	bookingId, userID int,

@@ -94,6 +94,16 @@ func run() error {
 	userService := users.NewService(usersRepo, sessionStorage)
 	usersHandler := users.NewHandler(userService)
 
+	demoAccounts := []users.DemoAccount{}
+	if os.Getenv("DEMO_ACCOUNTS_ENABLED") == "true" {
+		demoCtx, cancelDemo := context.WithTimeout(context.Background(), 5*time.Second)
+		demoAccounts, err = userService.PrepareDemoAccounts(demoCtx)
+		cancelDemo()
+		if err != nil {
+			return fmt.Errorf("prepare demo accounts: %w", err)
+		}
+	}
+
 	eventsRepo := events.NewRepository(pool)
 	redisCache := events.NewCache(rdb)
 	eventsService := events.NewService(eventsRepo, redisCache, enableCache)
@@ -128,7 +138,8 @@ func run() error {
 		eventsHandler,
 		bookingHandler,
 		paymentsHandler,
-		authMiddleware)
+		authMiddleware,
+		demoAccounts)
 
 	log.Println("Server started on localhost:", port)
 	r := http.Server{

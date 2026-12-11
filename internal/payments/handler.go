@@ -17,6 +17,44 @@ func NewHandler(s *Service) *Handler {
 	return &Handler{service: s}
 }
 
+func (h Handler) GetBookingPaymentStatus() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		bookingID, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil || bookingID <= 0 {
+			http.Error(w, "invalid booking id", http.StatusBadRequest)
+			return
+		}
+
+		userID, role, ok := middleware.GetFromContext(r.Context())
+		if !ok {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		result, err := h.service.GetBookingPaymentStatus(r.Context(), bookingID, userID, role)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrInvalidRole):
+				http.Error(w, "buyer role required", http.StatusForbidden)
+			case errors.Is(err, ErrInvalidPaymentInfo):
+				http.Error(w, "invalid booking id", http.StatusBadRequest)
+			case errors.Is(err, ErrBookingNotFound):
+				http.Error(w, "booking not found", http.StatusNotFound)
+			default:
+				log.Println(err)
+				http.Error(w, "Internal server error", http.StatusInternalServerError)
+			}
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(result); err != nil {
+			log.Printf("encode booking payment status: %v", err)
+		}
+	}
+}
+
 func (h Handler) CreatePaymentAttempt() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		idemKey := r.Header.Get("Idempotency-Key")

@@ -4,6 +4,7 @@ services:
       DATABASE_URL: postgres://ticketflow:ticketflow@db:5432/ticketflow_test?sslmode=disable
       REDIS_ADDR: redis-loadtest:6379
       EVENTS_CACHE_ENABLED: ${EVENTS_CACHE_ENABLED:-true}
+      DEMO_ACCOUNTS_ENABLED: "false"
   payment-simulator:
     environment:
       PAYMENT_DATABASE_URL: postgres://ticketflow:ticketflow@db:5432/ticketflow_simulator_test?sslmode=disable
