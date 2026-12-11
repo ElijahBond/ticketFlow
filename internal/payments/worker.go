@@ -12,21 +12,19 @@ import (
 )
 
 type PaymentWorker struct {
-	repo       *Repository
-	service    *Service
-	grpcClient paymentv1.PaymentServiceClient
+	repo         *Repository
+	service      *Service
+	grpcClient   paymentv1.PaymentServiceClient
+	paymentReady <-chan struct{}
 }
 
-func NewPaymentWorker(repo *Repository, service *Service, grpcClient paymentv1.PaymentServiceClient) *PaymentWorker {
-	return &PaymentWorker{repo: repo, service: service, grpcClient: grpcClient}
+func NewPaymentWorker(repo *Repository, service *Service, grpcClient paymentv1.PaymentServiceClient, paymentReady <-chan struct{}) *PaymentWorker {
+	return &PaymentWorker{repo: repo, service: service, grpcClient: grpcClient, paymentReady: paymentReady}
 }
 
 func (pw PaymentWorker) Start(ctx context.Context) {
 	workerCtx, cancelWorkerCtx := context.WithCancel(context.Background())
 	defer cancelWorkerCtx()
-
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
 
 	log.Println("payment worker starting")
 
@@ -36,43 +34,63 @@ func (pw PaymentWorker) Start(ctx context.Context) {
 		cancelWorkerCtx()
 	}()
 
-	err := pw.Processing(ctx, workerCtx)
-	if err != nil {
-		log.Println(err.Error())
-	}
-
+	var wait time.Duration // Inspect persisted work immediately on startup.
 	for {
-		select {
-		case <-ctx.Done():
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				log.Println("payment worker stopped because context canceled")
+				return
+			case <-pw.paymentReady:
+				timer.Stop()
+			case <-timer.C:
+			}
+		}
+		if ctx.Err() != nil {
 			log.Println("payment worker stopped because context canceled")
 			return
-		case <-ticker.C:
-			err := pw.Processing(ctx, workerCtx)
-			if err != nil {
-				log.Println(err.Error())
+		}
+
+		processed, nextTry, err := pw.Processing(ctx, workerCtx)
+		switch {
+		case err != nil:
+			log.Println(err)
+			wait = 5 * time.Second // Retry a failed database read without a hot loop.
+		case processed > 0:
+			wait = 2 * time.Second // Re-read after updates and drain the next batch.
+		case nextTry.IsZero():
+			wait = 15 * time.Minute
+		default:
+			wait = time.Until(nextTry)
+			if wait < time.Second {
+				wait = time.Second
+			}
+			if wait > 15*time.Minute {
+				wait = 15 * time.Minute
 			}
 		}
 	}
 }
 
-func (pw PaymentWorker) Processing(appCtx context.Context, workerCtx context.Context) error {
+func (pw PaymentWorker) Processing(appCtx context.Context, workerCtx context.Context) (int, time.Time, error) {
 	if appCtx.Err() != nil {
-		return nil
+		return 0, time.Time{}, nil
 	}
 
-	payments, err := pw.repo.GetPendingsPayments(workerCtx)
+	payments, nextTry, err := pw.repo.GetPendingSchedule(workerCtx)
 	if err != nil {
-		log.Printf("get pendings payments: %v", err)
-		return fmt.Errorf("get pendings payments: %w", err)
+		return 0, time.Time{}, fmt.Errorf("get pending schedule: %w", err)
 	}
 
 	for _, id := range payments {
 		if appCtx.Err() != nil {
-			return nil
+			return len(payments), nextTry, nil
 		}
 
 		if workerCtx.Err() != nil {
-			return nil
+			return len(payments), nextTry, nil
 		}
 
 		// grpc
@@ -89,7 +107,7 @@ func (pw PaymentWorker) Processing(appCtx context.Context, workerCtx context.Con
 			if status.Code(err) == codes.DeadlineExceeded {
 				err := pw.repo.IncreaseFailure(workerCtx, id)
 				if err != nil {
-					return fmt.Errorf("worker increase failure: %w", err)
+					return len(payments), nextTry, fmt.Errorf("worker increase failure: %w", err)
 				}
 				continue
 			}
@@ -97,20 +115,20 @@ func (pw PaymentWorker) Processing(appCtx context.Context, workerCtx context.Con
 			if status.Code(err) == codes.Unavailable {
 				err := pw.repo.IncreaseFailure(workerCtx, id)
 				if err != nil {
-					return fmt.Errorf("worker increase failure: %w", err)
+					return len(payments), nextTry, fmt.Errorf("worker increase failure: %w", err)
 				}
-				return nil
+				return len(payments), nextTry, nil
 			}
 
 			if status.Code(err) == codes.InvalidArgument {
 				err := pw.repo.SetAsidePayment(workerCtx, id)
 				if err != nil {
-					return fmt.Errorf("worker set aside payment: %w", err)
+					return len(payments), nextTry, fmt.Errorf("worker set aside payment: %w", err)
 				}
 			}
 
 			if status.Code(err) == codes.Canceled {
-				return fmt.Errorf("grpc canceled: %w", err)
+				return len(payments), nextTry, fmt.Errorf("grpc canceled: %w", err)
 			}
 			continue
 		}
@@ -136,5 +154,5 @@ func (pw PaymentWorker) Processing(appCtx context.Context, workerCtx context.Con
 		}
 	}
 
-	return nil
+	return len(payments), nextTry, nil
 }

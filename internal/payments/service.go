@@ -15,13 +15,15 @@ type Service struct {
 	paymentsRepo *Repository
 	bookingRepo  *booking.Repository
 	ticketsRepo  *tickets.Repository
+	paymentReady chan<- struct{}
 }
 
 func NewService(
 	repo *Repository,
 	booking *booking.Repository,
+	paymentReady chan<- struct{},
 ) *Service {
-	return &Service{paymentsRepo: repo, bookingRepo: booking, ticketsRepo: tickets.NewRepository()}
+	return &Service{paymentsRepo: repo, bookingRepo: booking, ticketsRepo: tickets.NewRepository(), paymentReady: paymentReady}
 }
 
 func (s Service) GetBookingPaymentStatus(ctx context.Context, bookingID, userID int, role string) (BookingPaymentStatus, error) {
@@ -53,9 +55,16 @@ func (s Service) CreatePaymentAttempt(ctx context.Context,
 		return PaymentAttempt{}, ErrInvalidPaymentInfo
 	}
 
-	payment, err := s.paymentsRepo.CreatePayment(ctx, bookingID, userID, idempotencyKey)
+	payment, created, err := s.paymentsRepo.CreatePayment(ctx, bookingID, userID, idempotencyKey)
 	if err != nil {
 		return PaymentAttempt{}, fmt.Errorf("create payment error: %w", err)
+	}
+	if created {
+		// A full channel already means the worker has a wake-up waiting.
+		select {
+		case s.paymentReady <- struct{}{}:
+		default:
+		}
 	}
 
 	return payment, nil

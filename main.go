@@ -116,7 +116,8 @@ func run() error {
 	bookingHandler := booking.NewHandler(bookingService)
 
 	paymentsRepo := payments.NewRepository(pool)
-	paymentsService := payments.NewService(paymentsRepo, bookingRepo)
+	paymentReady := make(chan struct{}, 1)
+	paymentsService := payments.NewService(paymentsRepo, bookingRepo, paymentReady)
 	paymentsHandler := payments.NewHandler(paymentsService)
 
 	// grpc client
@@ -131,7 +132,7 @@ func run() error {
 	defer conn.Close()
 
 	client := paymentv1.NewPaymentServiceClient(conn)
-	paymentWorker := payments.NewPaymentWorker(paymentsRepo, paymentsService, client)
+	paymentWorker := payments.NewPaymentWorker(paymentsRepo, paymentsService, client, paymentReady)
 
 	// router and starting server
 	router := newRouter(usersHandler,

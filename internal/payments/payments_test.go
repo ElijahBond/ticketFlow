@@ -137,7 +137,7 @@ func TestApplyPaymentResults(t *testing.T) {
 	}
 
 	// сборка
-	service := NewService(NewRepository(pool), booking.NewRepository(pool))
+	service := NewService(NewRepository(pool), booking.NewRepository(pool), nil)
 	ctxService, cancelServiceCtx := context.WithTimeout(ctx, 3*time.Second)
 	defer cancelServiceCtx()
 

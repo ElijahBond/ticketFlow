@@ -62,7 +62,7 @@ func (r Repository) GetBookingPaymentStatus(ctx context.Context, bookingID, buye
 func (r Repository) CreatePayment(
 	ctx context.Context,
 	bookingId, userID int,
-	idempotencyKey string) (PaymentAttempt, error) {
+	idempotencyKey string) (PaymentAttempt, bool, error) {
 	sqlSearchBooking := `SELECT buyer_id, status, expires_at
     FROM bookings WHERE id = $1
     FOR UPDATE;`
@@ -77,7 +77,7 @@ func (r Repository) CreatePayment(
 
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return PaymentAttempt{}, fmt.Errorf("payment transaction error: %w", err)
+		return PaymentAttempt{}, false, fmt.Errorf("payment transaction error: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -86,13 +86,13 @@ func (r Repository) CreatePayment(
 	err = tx.QueryRow(ctx, sqlSearchBooking, bookingId).Scan(&b.BuyerID, &b.Status, &b.ExpiresAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return PaymentAttempt{}, ErrBookingNotFound
+			return PaymentAttempt{}, false, ErrBookingNotFound
 		}
-		return PaymentAttempt{}, fmt.Errorf("search booking: %w", err)
+		return PaymentAttempt{}, false, fmt.Errorf("search booking: %w", err)
 	}
 
 	if userID != b.BuyerID {
-		return PaymentAttempt{}, ErrAnotherUser
+		return PaymentAttempt{}, false, ErrAnotherUser
 	}
 
 	// ищем попытку оплаты
@@ -102,26 +102,26 @@ func (r Repository) CreatePayment(
 
 	err = tx.QueryRow(ctx, sqlIdempotency, bookingId, idempotencyKey).Scan(&p.ID, &p.Status, &p.CreatedAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return PaymentAttempt{}, fmt.Errorf("find payment attempt error: %w", err)
+		return PaymentAttempt{}, false, fmt.Errorf("find payment attempt error: %w", err)
 	}
 
 	if err == nil {
-		return p, nil
+		return p, false, nil
 	}
 
 	// проверяем истекла бронь или нет
 	var timeNow time.Time
 	err = tx.QueryRow(ctx, "SELECT clock_timestamp();").Scan(&timeNow)
 	if err != nil {
-		return PaymentAttempt{}, fmt.Errorf("DB error: %w", err)
+		return PaymentAttempt{}, false, fmt.Errorf("DB error: %w", err)
 	}
 
 	if b.Status == "paid" {
-		return PaymentAttempt{}, ErrPayedAttempt
+		return PaymentAttempt{}, false, ErrPayedAttempt
 	}
 
 	if !b.ExpiresAt.After(timeNow) || b.Status == "expired" {
-		return PaymentAttempt{}, ErrExpiredAttempt
+		return PaymentAttempt{}, false, ErrExpiredAttempt
 	}
 
 	// создаем новый платеж
@@ -129,18 +129,18 @@ func (r Repository) CreatePayment(
 	err = tx.QueryRow(ctx, sqlInsertPayment, timeNow, bookingId, idempotencyKey).Scan(&p.ID, &p.Status, &p.CreatedAt)
 	if err != nil {
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "payment_attempts_pending_attempts" {
-			return PaymentAttempt{}, ErrAlreadyCheckingPayment
+			return PaymentAttempt{}, false, ErrAlreadyCheckingPayment
 		}
-		return PaymentAttempt{}, fmt.Errorf("inserting payment attempt error: %w", err)
+		return PaymentAttempt{}, false, fmt.Errorf("inserting payment attempt error: %w", err)
 	}
 
 	err = tx.Commit(ctx)
 	if err != nil {
-		return PaymentAttempt{}, fmt.Errorf("commit transaction error: %w", err)
+		return PaymentAttempt{}, false, fmt.Errorf("commit transaction error: %w", err)
 
 	}
 
-	return p, nil
+	return p, true, nil
 }
 
 func (r Repository) UpdatePaymentStatus(
@@ -199,33 +199,39 @@ func (r Repository) GetBookingID(ctx context.Context, tx pgx.Tx, attemptID int) 
 	return bookingID, nil
 }
 
-func (r Repository) GetPendingsPayments(ctx context.Context) (idPayments []int, err error) {
-	sql := `SELECT id FROM payment_attempts
-	WHERE status = 'pending' AND next_try <= clock_timestamp()
-	ORDER BY failure_count ASC, created_at ASC
-	LIMIT 20;`
+func (r Repository) GetPendingSchedule(ctx context.Context) (idPayments []int, nextTry time.Time, err error) {
+	// The first future attempt determines the next wake-up. The extra row makes
+	// another batch visible when more than 20 attempts are ready at once.
+	sql := `SELECT id, next_try, clock_timestamp() FROM payment_attempts
+	WHERE status = 'pending' AND next_try IS NOT NULL
+	ORDER BY next_try ASC, created_at ASC
+	LIMIT 21;`
 
 	rows, err := r.pool.Query(ctx, sql)
 	if err != nil {
-		return []int{}, fmt.Errorf("get pendings payments: %w", err)
+		return nil, time.Time{}, fmt.Errorf("get pending schedule: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var id int
-		err := rows.Scan(&id)
+		var tryAt, dbNow time.Time
+		err := rows.Scan(&id, &tryAt, &dbNow)
 		if err != nil {
-			return []int{}, err
+			return nil, time.Time{}, fmt.Errorf("scan pending schedule: %w", err)
 		}
-
+		if tryAt.After(dbNow) || len(idPayments) == 20 {
+			nextTry = tryAt
+			break
+		}
 		idPayments = append(idPayments, id)
 	}
 
 	if err = rows.Err(); err != nil {
-		return []int{}, err
+		return nil, time.Time{}, fmt.Errorf("read pending schedule: %w", err)
 	}
 
-	return idPayments, nil
+	return idPayments, nextTry, nil
 }
 
 func (r Repository) IncreaseFailure(ctx context.Context, id int) error {
