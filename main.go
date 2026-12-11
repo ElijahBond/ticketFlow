@@ -50,7 +50,7 @@ func run() error {
 	}
 	defer pool.Close()
 
-	ctx, cancel := context.WithTimeout(ctx, time.Second*3)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 
 	err = pool.Ping(ctx)
 	cancel()
@@ -72,7 +72,7 @@ func run() error {
 
 	defer rdb.Close()
 
-	ctxRedis, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctxRedis, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	status := rdb.Ping(ctxRedis)
 	cancel()
 	if status.Err() != nil {
