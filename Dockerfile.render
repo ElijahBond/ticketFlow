@@ -1,0 +1,22 @@
+FROM golang:1.26 AS builder
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -o /out/ticketflow . \
+    && CGO_ENABLED=0 go build -trimpath -o /out/payment-simulator ./payment-simulator
+
+FROM alpine:3.23
+
+RUN apk add --no-cache ca-certificates
+WORKDIR /app
+COPY --from=builder /out/ticketflow /app/ticketflow
+COPY --from=builder /out/payment-simulator /app/payment-simulator
+COPY render-entrypoint.sh /app/entrypoint.sh
+RUN chmod 755 /app/entrypoint.sh
+
+ENV PORT=10000 \
+    DEMO_ACCOUNTS_ENABLED=false
+EXPOSE 10000
+CMD ["/app/entrypoint.sh"]

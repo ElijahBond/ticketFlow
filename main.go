@@ -138,9 +138,9 @@ func run() error {
 		authMiddleware,
 		demoAccounts)
 
-	log.Println("Server started on localhost:", port)
+	log.Println("Server started on 0.0.0.0:", port)
 	r := http.Server{
-		Addr:              ":" + port,
+		Addr:              "0.0.0.0:" + port,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

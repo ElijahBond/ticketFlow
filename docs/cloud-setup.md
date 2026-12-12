@@ -20,7 +20,7 @@ git check-ignore -v .env.cloud
 | `PAYMENT_DATABASE_URL` | Neon `ticketflow_simulator`, отдельный симулятор |
 | `DATABASE_MIGRATION_URL` | Прямое подключение `psql` к `ticketflow` |
 | `PAYMENT_DATABASE_MIGRATION_URL` | Прямое подключение `psql` к `ticketflow_simulator` |
-| `REDIS_URL` | Upstash TCP URL `rediss://default:пароль@endpoint:6379/0` с правом записи |
+| `REDIS_URL` | Upstash TCP URL `rediss://default:REPLACE_URL_ENCODED_PASSWORD@REPLACE_ENDPOINT.upstash.io:6379/0` с правом записи |
 
 Имена баз в пути URL должны совпадать с именами в Neon; имя проекта Neon может отличаться от имени базы. Для приложений бери pooled endpoint из Connect; для миграций отключи pooling и возьми direct endpoint без `-pooler`. Не подставляй URL одной базы в переменные другой. [Выбор подключения Neon](https://neon.com/docs/connect/connection-pooling)
 
@@ -121,6 +121,22 @@ docker compose -f compose.cloud.yaml --env-file .env.cloud down
 ```
 
 Если имя базы симулятора в Neon отличается от примера `ticketflow_simulator`, укажи фактическое имя в путях `PAYMENT_DATABASE_URL` и `PAYMENT_DATABASE_MIGRATION_URL` и используй его при проверке `current_database()`.
+
+## Подготовленный образ для Render
+
+Для ручного развёртывания создай один **Web Service** на плане Free из репозитория. Выбери Docker, укажи **Dockerfile Path** `./Dockerfile.render` и корень репозитория как build context. Не задавай отдельный Docker Command: образ запускает оба Go-приложения через свой `CMD`. В настройках Health Checks укажи путь `/health`. [Docker на Render](https://render.com/docs/docker) · [HTTP health checks](https://render.com/docs/health-checks)
+
+В Render добавь только три обязательных секрета окружения, подставляя значения из своего `.env.cloud` вручную:
+
+| Переменная | Значение |
+| --- | --- |
+| `DATABASE_URL` | Pooled URL Neon базы монолита |
+| `PAYMENT_DATABASE_URL` | Pooled URL Neon базы симулятора |
+| `REDIS_URL` | TCP `rediss://` URL Upstash |
+
+`PORT` Render задаёт для Web Service (по умолчанию `10000`); образ имеет тот же локальный default. `PAYMENT_GRPC_ADDR=127.0.0.1:50051` и `PAYMENT_SIMULATOR_ADDR=127.0.0.1:50051` выставляет стартовый скрипт внутри контейнера. Их не нужно добавлять в Render; gRPC-порт наружу не публикуется. `EVENTS_CACHE_ENABLED` необязателен (по умолчанию кэш включён), `DEMO_ACCOUNTS_ENABLED` необязателен (в образе по умолчанию `false`). Не добавляй `DATABASE_MIGRATION_URL`, `PAYMENT_DATABASE_MIGRATION_URL`, `REDIS_ADDR`, `TEST_DATABASE_URL` или содержимое `.env.cloud` в настройки сборки либо репозиторий. Миграции уже применяются отдельно.
+
+`/health` отвечает без запросов к PostgreSQL и Redis. Стартовый скрипт ждёт TCP-готовности локального gRPC-сервера перед запуском HTTP; реальный вызов `ProcessPayment` с некорректным ID при локальной проверке вернул `InvalidArgument` без обращения к БД. При завершении любого процесса скрипт останавливает другой. При SIGTERM сначала даёт HTTP-приложению завершить работу, затем останавливает симулятор. Итоговый образ содержит CA-сертификаты для TLS к Neon и Upstash. На Render HTTPS завершается перед контейнером, а существующая сессионная cookie всегда имеет `Secure`, `HttpOnly` и `SameSite=Lax`. Для frontend на другом сайте понадобится отдельное решение по общему origin и cookie; этот backend-образ его не вводит.
 
 ## Обычный локальный запуск
 
