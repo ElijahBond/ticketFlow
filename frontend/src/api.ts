@@ -40,7 +40,7 @@ export async function api<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   if (json !== undefined) headers.set('Content-Type', 'application/json');
-  const timeout = AbortSignal.timeout(10_000);
+  const timeout = AbortSignal.timeout(90_000);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   let response: Response;
   let body: string;
