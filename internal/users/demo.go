@@ -17,8 +17,8 @@ type DemoAccount struct {
 
 func (s Service) PrepareDemoAccounts(ctx context.Context) ([]DemoAccount, error) {
 	accounts := []DemoAccount{
-		{Email: "g@example.com", Password: "g", Role: "artist", displayName: "Демо-артист"},
-		{Email: "m@example.com", Password: "12345", Role: "buyer", displayName: "Демо-покупатель"},
+		{Email: "a@example.com", Password: "a", Role: "artist", displayName: "Демо-артист"},
+		{Email: "b@example.com", Password: "b", Role: "buyer", displayName: "Демо-покупатель"},
 	}
 	ready := make([]DemoAccount, 0, len(accounts))
 

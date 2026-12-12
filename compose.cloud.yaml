@@ -1,0 +1,50 @@
+name: ticketflow-cloud
+
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${TICKETFLOW_CLOUD_WEB_PORT:-3001}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+        restart: true
+    networks:
+      - cloud
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${TICKETFLOW_CLOUD_API_PORT:-8081}:8080"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.cloud}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env.cloud}
+      PAYMENT_SIMULATOR_ADDR: payment-simulator:50051
+      EVENTS_CACHE_ENABLED: ${EVENTS_CACHE_ENABLED:-true}
+      DEMO_ACCOUNTS_ENABLED: "true"
+    depends_on:
+      payment-simulator:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
+    networks:
+      - cloud
+
+  payment-simulator:
+    build:
+      context: .
+      dockerfile: payment-simulator/Dockerfile
+    restart: unless-stopped
+    environment:
+      PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:?Set PAYMENT_DATABASE_URL in .env.cloud}
+      PAYMENT_GRPC_ADDR: ":50051"
+    networks:
+      - cloud
+
+networks:
+  cloud: {}

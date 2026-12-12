@@ -60,15 +60,11 @@ func run() error {
 	log.Println("Postgre connected")
 
 	// redis connect
-	REDIS_ADDR := os.Getenv("REDIS_ADDR")
-
-	rdb := redis.NewClient(&redis.Options{
-		Addr:                  REDIS_ADDR,
-		Password:              "", // no password
-		DB:                    0,  // use default DB
-		Protocol:              2,
-		ContextTimeoutEnabled: true,
-	})
+	redisOptions, err := redisOptionsFromEnv()
+	if err != nil {
+		return err
+	}
+	rdb := redis.NewClient(redisOptions)
 
 	defer rdb.Close()
 

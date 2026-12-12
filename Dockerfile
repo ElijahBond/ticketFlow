@@ -8,6 +8,7 @@ RUN CGO_ENABLED=0 go build -o /app/ticketFlow .
 
 # сборка образа
 FROM alpine:3.23
+RUN apk add --no-cache ca-certificates
 WORKDIR /app
 COPY --from=builder /app/ticketFlow ./ticketflow
 CMD ["./ticketflow"]
